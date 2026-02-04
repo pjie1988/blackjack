@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎰 21点 Blackjack</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+        .game {
+            text-align: center;
+            padding: 40px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            max-width: 500px;
+            width: 90%;
+        }
+        h1 { margin-bottom: 30px; font-size: 2.5em; }
+        .cards { margin: 20px 0; min-height: 100px; }
+        .card {
+            display: inline-block;
+            width: 60px;
+            height: 90px;
+            background: white;
+            color: #333;
+            border-radius: 8px;
+            margin: 5px;
+            line-height: 90px;
+            font-size: 24px;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+        .card.red { color: #e74c3c; }
+        .card.black { color: #2c3e50; }
+        .btn {
+            padding: 15px 40px;
+            font-size: 18px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s;
+        }
+        .btn-hit { background: #27ae60; color: white; }
+        .btn-stand { background: #e74c3c; color: white; }
+        .btn:hover { transform: scale(1.05); box-shadow: 0 5px 20px rgba(0,0,0,0.3); }
+        .score { font-size: 28px; margin: 15px 0; }
+        .result { font-size: 24px; margin-top: 20px; padding: 20px; border-radius: 10px; }
+        .win { background: #27ae60; }
+        .lose { background: #e74c3c; }
+        .tie { background: #f39c12; }
+        
+        /* 庆祝动画 */
+        .celebration {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1000;
+            overflow: hidden;
+        }
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            animation: fall 3s linear forwards;
+        }
+        @keyframes fall {
+            0% { transform: translateY(-100px) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+        }
+        .dancer {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 150px;
+            z-index: 1002;
+            animation: dance 0.4s infinite alternate;
+        }
+        @keyframes dance {
+            0% { transform: translate(-50%, -50%) rotate(-15deg) translateX(-20px); }
+            50% { transform: translate(-50%, -50%) rotate(0deg) translateX(0); }
+            100% { transform: translate(-50%, -50%) rotate(15deg) translateX(20px); }
+        }
+        .win-text {
+            position: fixed;
+            top: 20%;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 56px;
+            font-weight: bold;
+            background: linear-gradient(45deg, #f1c40f, #e74c3c, #9b59b6, #3498db);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            z-index: 1001;
+            animation: pulse 0.3s infinite alternate;
+            text-shadow: none;
+        }
+        @keyframes pulse {
+            from { transform: translateX(-50%) scale(1); }
+            to { transform: translateX(-50%) scale(1.15); }
+        }
+    </style>
+</head>
+<body>
+    <div class="game">
+        <h1>🎰 21点</h1>
+        <div class="dealer">
+            <h3>🏦 庄家</h3>
+            <div class="cards" id="dealerCards"></div>
+            <div class="score">点数: <span id="dealerScore">?</span></div>
+        </div>
+        <hr style="margin: 20px 0; opacity: 0.3;">
+        <div class="player">
+            <h3>🎴 你</h3>
+            <div class="cards" id="playerCards"></div>
+            <div class="score">点数: <span id="playerScore">0</span></div>
+        </div>
+        <div id="result"></div>
+        <div id="buttons">
+            <button class="btn btn-hit" onclick="hit()">要牌 (H)</button>
+            <button class="btn btn-stand" onclick="stand()">停牌 (S)</button>
+        </div>
+        <button class="btn" style="background: #3498db; color: white;" onclick="newGame()">🔄 新游戏</button>
+        <p style="margin-top: 15px; opacity: 0.7;">连赢: <span id="streak">0</span> 次</p>
+    </div>
+
+    <div class="celebration" id="celebration"></div>
+
+    <script>
+        const suits = ['♠', '♥', '♦', '♣'];
+        const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+        let deck = [], player = [], dealer = [], gameOver = false;
+        let winStreak = 0;
+
+        function createDeck() {
+            deck = [];
+            for (let s of suits) for (let r of ranks) deck.push({rank: r, suit: s, red: s === '♥' || s === '♦'});
+        }
+
+        function shuffle() { for (let i = deck.length - 1; i > 0; i--) { let j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; } }
+
+        function deal() { return deck.pop(); }
+
+        function value(card) {
+            if (['J','Q','K'].includes(card.rank)) return 10;
+            if (card.rank === 'A') return 11;
+            return parseInt(card.rank);
+        }
+
+        function points(hand) {
+            let p = hand.reduce((sum, c) => sum + value(c), 0);
+            let aces = hand.filter(c => c.rank === 'A').length;
+            while (p > 21 && aces > 0) { p -= 10; aces--; }
+            return p;
+        }
+
+        function show(hand, id, hideSecond = false) {
+            let html = '';
+            hand.forEach((c, i) => {
+                if (hideSecond && i === 1) html += `<div class="card" style="background:#555">?</div>`;
+                else html += `<div class="card ${c.red?'red':'black'}">${c.rank}${c.suit}</div>`;
+            });
+            document.getElementById(id).innerHTML = html;
+        }
+
+        function hit() {
+            if (gameOver) return;
+            player.push(deal());
+            show(player, 'playerCards');
+            document.getElementById('playerScore').textContent = points(player);
+            if (points(player) > 21) {
+                winStreak = 0;
+                document.getElementById('streak').textContent = winStreak;
+                end('💥 爆牌！你输了！', 'lose');
+            }
+        }
+
+        function stand() {
+            if (gameOver) return;
+            gameOver = true;
+            show(dealer, 'dealerCards', false);
+            document.getElementById('dealerScore').textContent = points(dealer);
+            
+            let d = dealer;
+            while (points(d) < 17) d.push(deal());
+            show(d, 'dealerCards');
+            document.getElementById('dealerScore').textContent = points(d);
+            
+            let p = points(player), dd = points(d);
+            if (dd > 21) {
+                winStreak++;
+                checkStreak();
+                end('🎉 庄家爆牌！你赢了！', 'win');
+            } else if (p > dd) {
+                winStreak++;
+                checkStreak();
+                end('🎉 你赢了！', 'win');
+            } else if (p < dd) {
+                winStreak = 0;
+                document.getElementById('streak').textContent = winStreak;
+                end('😢 庄家赢了', 'lose');
+            } else {
+                end('🤝 平局！', 'tie');
+            }
+        }
+
+        function checkStreak() {
+            document.getElementById('streak').textContent = winStreak;
+            if (winStreak >= 3) {
+                celebrate();
+                winStreak = 0;
+                setTimeout(() => document.getElementById('streak').textContent = winStreak, 100);
+            }
+        }
+
+        function celebrate() {
+            const celebration = document.getElementById('celebration');
+            celebration.innerHTML = '';
+            celebration.innerHTML += '<div class="dancer">💃🕺</div>';
+            celebration.innerHTML += '<div class="win-text">🔥 连赢3次！太厉害了！ 🔥';
+            const colors = ['#f1c40f', '#e74c3c', '#3498db', '#2ecc71', '#9b59b6', '#e67e22'];
+            for (let i = 0; i < 100; i++) {
+                setTimeout(() => {
+                    const confetti = document.createElement('div');
+                    confetti.className = 'confetti';
+                    confetti.style.left = Math.random() * 100 + 'vw';
+                    confetti.style.background = colors[Math.floor(Math.random() * colors.length)];
+                    confetti.style.animationDuration = (2 + Math.random() * 2) + 's';
+                    confetti.style.borderRadius = Math.random() > 0.5 ? '50%' : '0';
+                    celebration.appendChild(confetti);
+                    setTimeout(() => confetti.remove(), 4000);
+                }, i * 30);
+            }
+            setTimeout(() => celebration.innerHTML = '', 5000);
+        }
+
+        function end(msg, cls) {
+            gameOver = true;
+            document.getElementById('result').innerHTML = `<div class="result ${cls}">${msg}</div>`;
+            document.getElementById('buttons').style.display = 'none';
+        }
+
+        function newGame() {
+            createDeck();
+            shuffle();
+            player = [deal(), deal()];
+            dealer = [deal(), deal()];
+            gameOver = false;
+            show(player, 'playerCards');
+            show(dealer, 'dealerCards', true);
+            document.getElementById('playerScore').textContent = points(player);
+            document.getElementById('dealerScore').textContent = '?';
+            document.getElementById('result').innerHTML = '';
+            document.getElementById('buttons').style.display = 'block';
+        }
+
+        newGame();
+    </script>
+</body>
+</html>
